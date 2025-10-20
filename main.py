@@ -1,25 +1,19 @@
-# Projeto 2 – Grupo 5 (ADM/ECO) – Até o Tópico B
-
 import pandas as pd
 
-print("A) Introdução\n")
-print("Vamos comparar 2019 e 2023 do ENEM, limpando os dados e calculando a MPE do grupo 5 (ADM/ECO).")
-print("A ideia é deixar as bases preparadas para a parte de análise (EDA).\n")
+print("Vamos limpar 2019 e 2023 do ENEM e calcular a MPE de ADM/ECO\n")
 
-def ler_base(nome):
-    for enc in ["latin-1", "utf-8"]:
+def ler(nome):
+    for enc in ("latin-1", "utf-8"):
         try:
-            df = pd.read_csv(nome + ".csv", sep=";", encoding=enc, low_memory=False)
-            print(f"Base {nome} carregada ({df.shape[0]} linhas).")
+            df = pd.read_csv(f"{nome}.csv", sep=";", encoding=enc, low_memory=False)
+            print(f"{nome}: {len(df)} linhas (csv)")
             return df
         except Exception:
             pass
-    df = pd.read_parquet(nome + ".parquet")
-    print(f"Base {nome} carregada ({df.shape[0]} linhas).")
-    return df
+    raise FileNotFoundError(f"sem {nome}.csv")
 
-df19 = ler_base("Dados2019")
-df23 = ler_base("Dados2023")
+df19 = ler("Dados2019")
+df23 = ler("Dados2023")
 
 cols = [
     "NU_NOTA_CN","NU_NOTA_CH","NU_NOTA_LC","NU_NOTA_MT","NU_NOTA_REDACAO",
@@ -29,34 +23,38 @@ cols = [
     "Q001","Q002","Q006","Q024","Q025"
 ]
 
-def ajustar_colunas(df):
-    for c in cols:
-        if c not in df.columns:
-            df[c] = pd.NA
-            print(f"(coluna {c} não encontrada, criada vazia)")
+def pegar_so_o_necessario(df, nome_base):
+    faltando = [c for c in cols if c not in df.columns]
+    for c in faltando:
+        df[c] = pd.NA
+    if faltando:
+        print(f"{nome_base}: faltaram {len(faltando)} colunas")
     return df[cols].copy()
 
-df19 = ajustar_colunas(df19)
-df23 = ajustar_colunas(df23)
+df19 = pegar_so_o_necessario(df19, "2019")
+df23 = pegar_so_o_necessario(df23, "2023")
 
-def filtrar(df):
+def filtrar_minimo(df):
+    for c in ["TP_PRESENCA_CN","TP_PRESENCA_CH","TP_PRESENCA_LC","TP_PRESENCA_MT"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
     pres = (
         (df["TP_PRESENCA_CN"] == 1) &
         (df["TP_PRESENCA_CH"] == 1) &
         (df["TP_PRESENCA_LC"] == 1) &
         (df["TP_PRESENCA_MT"] == 1)
     )
-    nao_treineiro = (df["IN_TREINEIRO"].fillna(0).astype("Int64") == 0)
+    nao_treineiro = pd.to_numeric(df["IN_TREINEIRO"], errors="coerce").fillna(0).eq(0)
     red_ok = df["NU_NOTA_REDACAO"].notna()
-    em_ok = df["TP_ST_CONCLUSAO"].fillna(-1).astype("Int64").isin([1,2])
+    em_ok = pd.to_numeric(df["TP_ST_CONCLUSAO"], errors="coerce").isin([1, 2])
     return df.loc[pres & nao_treineiro & red_ok & em_ok].copy()
 
-df19 = filtrar(df19)
-df23 = filtrar(df23)
+df19 = filtrar_minimo(df19)
+df23 = filtrar_minimo(df23)
 
-print(f"\nApós os filtros: 2019 → {df19.shape[0]} registros | 2023 → {df23.shape[0]} registros.")
+print(f"\nApós filtros mínimos:")
+print(f"2019: {len(df19)} linhas | 2023: {len(df23)} linhas")
 
-def calc_mpe(df):
+def calcular_mpe(df):
     lc = pd.to_numeric(df["NU_NOTA_LC"], errors="coerce")
     mt = pd.to_numeric(df["NU_NOTA_MT"], errors="coerce")
     ch = pd.to_numeric(df["NU_NOTA_CH"], errors="coerce")
@@ -66,10 +64,10 @@ def calc_mpe(df):
     df["MPE_ADMECO"] = 0.75*comp + 0.25*re
     return df
 
-df19 = calc_mpe(df19)
-df23 = calc_mpe(df23)
+df19 = calcular_mpe(df19)
+df23 = calcular_mpe(df23)
 
-rename = {
+renomear = {
     "TP_SEXO":"SEXO",
     "TP_COR_RACA":"COR_RACA",
     "SG_UF_PROVA":"UF_PROVA",
@@ -88,27 +86,22 @@ rename = {
     "MPE_ADMECO":"MPE_ADMECO"
 }
 
-final_cols = [
+final = [
     "TP_SEXO","TP_COR_RACA","SG_UF_PROVA","TP_ESCOLA",
     "Q001","Q002","Q006","Q025","Q024","TP_ST_CONCLUSAO",
     "NU_NOTA_LC","NU_NOTA_MT","NU_NOTA_CH","NU_NOTA_CN","NU_NOTA_REDACAO","MPE_ADMECO"
 ]
 
-base19 = df19[final_cols].rename(columns=rename)
-base23 = df23[final_cols].rename(columns=rename)
+base19 = df19[final].rename(columns=renomear)
+base23 = df23[final].rename(columns=renomear)
 
-print("\nB) Estrutura das bases limpas:")
+print("\nB) Bases prontas:")
 print("2019:", base19.shape, " | 2023:", base23.shape)
-print("\nExemplo de linhas 2019:")
+print("\nAmostra 2019:")
 print(base19.head(3))
-print("\nExemplo de linhas 2023:")
+print("\nAmostra 2023:")
 print(base23.head(3))
 
 base19.to_csv("base_limpa_2019_grupo5_admeco.csv", index=False)
 base23.to_csv("base_limpa_2023_grupo5_admeco.csv", index=False)
-print("\nBases salvas para a próxima etapa (EDA).")
-
-print("\nResumo geral:")
-print("- Filtros: presente nas 4 provas, não treineiro, redação válida, EM concluído/concluindo.")
-print("- MPE: 0,75*(0,25*LC + 0,40*MT + 0,25*CH + 0,10*CN) + 0,25*Redação.")
-print("- Features: sexo, raça, UF, tipo de escola, escolaridade dos pais, renda, PC e internet em casa, status EM.")
+print("\nSalvo: base_limpa_2019_grupo5_admeco.csv, base_limpa_2023_grupo5_admeco.csv")
